@@ -17,6 +17,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'common/common.dart';
+import 'custom/custom_background.dart';
 import 'database/database.dart';
 import 'enum/enum.dart';
 import 'l10n/l10n.dart';
@@ -131,8 +132,15 @@ class GlobalState {
     }
 
     final configOverrides = buildConfigOverrides(config);
+    final customBg = await CustomBackgroundProps.loadFromPreferences();
     container = ProviderContainer(
-      overrides: [...appStateOverrides, ...configOverrides],
+      overrides: [
+        ...appStateOverrides,
+        ...configOverrides,
+        customBackgroundProvider.overrideWith(
+          () => CustomBackgroundNotifier(customBg),
+        ),
+      ],
     );
     final profiles = await database.profilesDao.query().get();
     StartupTrace.mark('database_profiles');

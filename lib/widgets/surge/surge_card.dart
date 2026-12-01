@@ -1,3 +1,6 @@
+import 'dart:ui' show ImageFilter;
+
+import 'package:fl_clash/custom/custom_background.dart';
 import 'package:flutter/material.dart';
 
 import 'surge_pressable.dart';
@@ -34,12 +37,18 @@ class SurgeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final surge = SurgeTheme.of(context);
+    final customBg = CustomBackgroundScope.maybeOf(context);
+    final activeBg = customBg.isActive;
+    final isGlass = activeBg && customBg.cardGlass;
+    final effectiveShadow = shadow && !activeBg;
     final radius = BorderRadius.circular(borderRadius ?? surge.radii.card);
     final decoration = BoxDecoration(
       color: backgroundColor ?? surge.card,
-      border: border ?? Border.all(color: surge.separator, width: 0.5),
+      border:
+          border ??
+          Border.all(color: surge.separator, width: activeBg ? 0.9 : 0.5),
       borderRadius: radius,
-      boxShadow: shadow
+      boxShadow: effectiveShadow
           ? [
               BoxShadow(
                 color: surge.shadow.withValues(alpha: 0.55),
@@ -50,29 +59,34 @@ class SurgeCard extends StatelessWidget {
           : null,
     );
 
-    return Padding(
-      padding: margin ?? EdgeInsets.zero,
-      child: ClipRRect(
-        borderRadius: radius,
-        child: SurgePressable(
-          onTap: onTap,
-          borderRadius: radius,
-          scaleFeedback: false,
-          child: Material(
-            color: Colors.transparent,
-            clipBehavior: clipBehavior,
-            child: Ink(
-              height: height,
-              width: width,
-              decoration: decoration,
-              child: Padding(
-                padding: padding ?? EdgeInsets.all(surge.spacing.cardPadding),
-                child: child,
-              ),
-            ),
+    Widget content = SurgePressable(
+      onTap: onTap,
+      borderRadius: radius,
+      scaleFeedback: false,
+      child: Material(
+        color: Colors.transparent,
+        clipBehavior: clipBehavior,
+        child: Ink(
+          height: height,
+          width: width,
+          decoration: decoration,
+          child: Padding(
+            padding: padding ?? EdgeInsets.all(surge.spacing.cardPadding),
+            child: child,
           ),
         ),
       ),
+    );
+    if (isGlass) {
+      content = BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: content,
+      );
+    }
+
+    return Padding(
+      padding: margin ?? EdgeInsets.zero,
+      child: ClipRRect(borderRadius: radius, child: content),
     );
   }
 }

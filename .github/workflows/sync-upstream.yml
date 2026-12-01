@@ -1,0 +1,31 @@
+name: Sync Upstream SlClash
+
+on:
+  workflow_dispatch:
+
+jobs:
+  sync:
+    name: Merge upstream/main into custom
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: custom
+
+      - name: Sync main and merge into custom
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/songzhengpei/Slclash.git
+          git fetch upstream main --tags
+          git checkout -B main upstream/main
+          git push origin main
+          git checkout custom
+          git merge --no-edit upstream/main
+          git push origin custom
+          LATEST_TAG=$(git describe --tags --abbrev=0 upstream/main || true)
+          echo "Merged upstream/main cleanly. Latest upstream tag: $LATEST_TAG"

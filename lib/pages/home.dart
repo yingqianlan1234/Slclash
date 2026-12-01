@@ -1,4 +1,5 @@
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/custom/custom_background.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/manager/app_manager.dart';
 import 'package:fl_clash/models/common.dart';
@@ -72,14 +73,26 @@ class HomePage extends StatelessWidget {
                 },
               );
               if (isMobile) {
+                final customBg = CustomBackgroundScope.maybeOf(context);
+                final activeBg = customBg.isActive;
+                final overlayBrightness = Theme.of(context).brightness;
+                final iconBrightness = overlayBrightness == Brightness.dark
+                    ? Brightness.light
+                    : Brightness.dark;
                 return AnnotatedRegion<SystemUiOverlayStyle>(
                   value: SystemUiOverlayStyle(
-                    statusBarColor: surge.background,
-                    statusBarIconBrightness: Brightness.dark,
-                    statusBarBrightness: Brightness.light,
-                    systemNavigationBarColor: surge.background,
-                    systemNavigationBarIconBrightness: Brightness.dark,
-                    systemNavigationBarDividerColor: surge.separator,
+                    statusBarColor: activeBg
+                        ? Colors.transparent
+                        : surge.background,
+                    statusBarIconBrightness: iconBrightness,
+                    statusBarBrightness: overlayBrightness,
+                    systemNavigationBarColor: activeBg
+                        ? Colors.transparent
+                        : surge.background,
+                    systemNavigationBarIconBrightness: iconBrightness,
+                    systemNavigationBarDividerColor: activeBg
+                        ? Colors.transparent
+                        : surge.separator,
                   ),
                   child: Stack(
                     children: [

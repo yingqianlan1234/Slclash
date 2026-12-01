@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
+import 'package:fl_clash/custom/custom_background.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/manager/manager.dart';
@@ -75,18 +76,28 @@ class ApplicationState extends ConsumerState<Application> {
     return SurgeTheme.fromColors(spec.colors, stateColors: spec.stateColors);
   }
 
-  SystemUiOverlayStyle _getSystemUiOverlayStyle(SurgeTheme surge) {
-    final brightness = ThemeData.estimateBrightnessForColor(surge.background);
-    final iconBrightness = brightness == Brightness.dark
+  SystemUiOverlayStyle _getSystemUiOverlayStyle(
+    SurgeTheme surge,
+    Brightness brightness, {
+    required bool transparentBars,
+  }) {
+    final effectiveBrightness = transparentBars
+        ? brightness
+        : ThemeData.estimateBrightnessForColor(surge.background);
+    final iconBrightness = effectiveBrightness == Brightness.dark
         ? Brightness.light
         : Brightness.dark;
     return SystemUiOverlayStyle(
-      statusBarColor: surge.background,
+      statusBarColor: transparentBars ? Colors.transparent : surge.background,
       statusBarIconBrightness: iconBrightness,
-      statusBarBrightness: brightness,
-      systemNavigationBarColor: surge.background,
+      statusBarBrightness: effectiveBrightness,
+      systemNavigationBarColor: transparentBars
+          ? Colors.transparent
+          : surge.background,
       systemNavigationBarIconBrightness: iconBrightness,
-      systemNavigationBarDividerColor: surge.separator,
+      systemNavigationBarDividerColor: transparentBars
+          ? Colors.transparent
+          : surge.separator,
     );
   }
 
@@ -169,6 +180,7 @@ class ApplicationState extends ConsumerState<Application> {
   ThemeData _buildTheme({
     required Brightness brightness,
     required ThemeProps themeProps,
+    required CustomBackgroundProps customBg,
   }) {
     final baseColorScheme = _getAppColorScheme(
       brightness: brightness,
@@ -179,10 +191,15 @@ class ApplicationState extends ConsumerState<Application> {
         : baseColorScheme;
     final textTheme = buildSlclashTextTheme();
     final typography = SurgeTypography.fromTextTheme(textTheme);
-    final surge = _getSurgeTheme(
+    final baseSurge = _getSurgeTheme(
       brightness: brightness,
       themeProps: themeProps,
       colorScheme: colorScheme,
+    );
+    final surge = applyCustomBackgroundToSurgeTheme(
+      baseSurge,
+      customBg,
+      brightness,
     );
     return ThemeData(
       useMaterial3: true,
@@ -219,6 +236,7 @@ class ApplicationState extends ConsumerState<Application> {
           appSettingProvider.select((state) => state.locale),
         );
         final themeProps = ref.watch(themeSettingProvider);
+        final customBg = ref.watch(customBackgroundProvider);
         final currentBrightness = ref.watch(currentBrightnessProvider);
         final overlayBaseColorScheme = _getAppColorScheme(
           brightness: currentBrightness,
@@ -228,10 +246,14 @@ class ApplicationState extends ConsumerState<Application> {
             currentBrightness == Brightness.dark && themeProps.dynamicColor
             ? overlayBaseColorScheme.toPureBlack(themeProps.pureBlack)
             : overlayBaseColorScheme;
-        final overlaySurge = _getSurgeTheme(
-          brightness: currentBrightness,
-          themeProps: themeProps,
-          colorScheme: overlayColorScheme,
+        final overlaySurge = applyCustomBackgroundToSurgeTheme(
+          _getSurgeTheme(
+            brightness: currentBrightness,
+            themeProps: themeProps,
+            colorScheme: overlayColorScheme,
+          ),
+          customBg,
+          currentBrightness,
         );
         return MaterialApp(
           debugShowCheckedModeBanner: false,
@@ -243,14 +265,35 @@ class ApplicationState extends ConsumerState<Application> {
             GlobalWidgetsLocalizations.delegate,
           ],
           builder: (_, child) {
-            return AnnotatedRegion<SystemUiOverlayStyle>(
-              value: _getSystemUiOverlayStyle(overlaySurge),
-              child: AppEnvManager(
-                child: _buildApp(
-                  child: _buildPlatformState(
-                    child: _buildState(child: _buildPlatformApp(child: child!)),
-                  ),
+            final appTree = AppEnvManager(
+              child: _buildApp(
+                child: _buildPlatformState(
+                  child: _buildState(child: _buildPlatformApp(child: child!)),
                 ),
+              ),
+            );
+            return CustomBackgroundScope(
+              props: customBg,
+              child: AnnotatedRegion<SystemUiOverlayStyle>(
+                value: _getSystemUiOverlayStyle(
+                  overlaySurge,
+                  currentBrightness,
+                  transparentBars: customBg.isActive,
+                ),
+                child: customBg.isActive
+                    ? Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Positioned.fill(
+                            child: buildCustomBackgroundLayer(
+                              props: customBg,
+                              brightness: currentBrightness,
+                            ),
+                          ),
+                          appTree,
+                        ],
+                      )
+                    : appTree,
               ),
             );
           },
@@ -262,10 +305,12 @@ class ApplicationState extends ConsumerState<Application> {
           theme: _buildTheme(
             brightness: Brightness.light,
             themeProps: themeProps,
+            customBg: customBg,
           ),
           darkTheme: _buildTheme(
             brightness: Brightness.dark,
             themeProps: themeProps,
+            customBg: customBg,
           ),
           home: child!,
         );

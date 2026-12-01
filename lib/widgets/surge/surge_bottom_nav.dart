@@ -1,6 +1,8 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:fl_clash/common/icons.dart';
+import 'package:fl_clash/custom/custom_background.dart';
 import 'package:flutter/material.dart';
 
 import 'surge_motion.dart';
@@ -64,20 +66,98 @@ class SurgeBottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final surge = SurgeTheme.of(context);
+    final customBg = CustomBackgroundScope.maybeOf(context);
+    final activeBg = customBg.isActive;
+    final isGlass = activeBg && customBg.cardGlass;
     final bottomPadding = SurgeBottomNavLayout.navBottomInset(context);
     final navWidth = math.max(
       MediaQuery.sizeOf(context).width -
           SurgeBottomNavLayout.horizontalInset * 2,
       0.0,
     );
-    final navSurface = Color.alphaBlend(surge.navBar, surge.background);
-    final isDark =
-        ThemeData.estimateBrightnessForColor(navSurface) == Brightness.dark;
+    final navSurface = activeBg
+        ? surge.navBar
+        : Color.alphaBlend(surge.navBar, surge.background);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final selectedSurface = Color.alphaBlend(
       surge.textPrimary.withValues(alpha: 0.065),
       navSurface,
     );
     final selectedBorder = surge.textPrimary.withValues(alpha: 0.10);
+
+    Widget navBody = SizedBox(
+      height: SurgeBottomNavLayout.height,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final itemWidth = constraints.maxWidth / items.length;
+            return Stack(
+              clipBehavior: Clip.none,
+              children: [
+                AnimatedPositioned(
+                  left: itemWidth * currentIndex,
+                  top: 5,
+                  bottom: 5,
+                  width: itemWidth,
+                  duration: SurgeMotion.container,
+                  curve: SurgeMotion.stateCurve,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: selectedSurface,
+                            borderRadius: BorderRadius.circular(21),
+                            border: Border.all(color: selectedBorder, width: 0.5),
+                          ),
+                        ),
+                      ),
+                      if (!isDark)
+                        Positioned(
+                          left: 14,
+                          right: 14,
+                          top: 1,
+                          height: 1,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  Colors.white.withValues(alpha: 0.14),
+                                  Colors.white.withValues(alpha: 0.0),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Row(
+                  children: [
+                    for (var index = 0; index < items.length; index++)
+                      Expanded(
+                        child: _SurgeBottomNavTile(
+                          item: items[index],
+                          selected: index == currentIndex,
+                          onTap: () => onTap(index),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    if (isGlass) {
+      navBody = BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: navBody,
+      );
+    }
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -95,96 +175,27 @@ class SurgeBottomNav extends StatelessWidget {
               color: navSurface,
               borderRadius: BorderRadius.circular(26),
               border: Border.all(
-                color: surge.separator,
-                width: surge.spacing.hairline,
+                color: activeBg ? surge.navBorder : surge.separator,
+                width: activeBg ? 0.9 : surge.spacing.hairline,
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: surge.shadow.withValues(alpha: 0.14),
-                  blurRadius: 4,
-                  offset: const Offset(0, 1),
-                ),
-                BoxShadow(
-                  color: surge.shadow.withValues(alpha: 0.06),
-                  blurRadius: 8,
-                  offset: const Offset(0, 3),
-                ),
-              ],
+              boxShadow: activeBg
+                  ? null
+                  : [
+                      BoxShadow(
+                        color: surge.shadow.withValues(alpha: 0.14),
+                        blurRadius: 4,
+                        offset: const Offset(0, 1),
+                      ),
+                      BoxShadow(
+                        color: surge.shadow.withValues(alpha: 0.06),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(26),
-              child: SizedBox(
-                height: SurgeBottomNavLayout.height,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final itemWidth = constraints.maxWidth / items.length;
-                      return Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          AnimatedPositioned(
-                            left: itemWidth * currentIndex,
-                            top: 5,
-                            bottom: 5,
-                            width: itemWidth,
-                            duration: SurgeMotion.container,
-                            curve: SurgeMotion.stateCurve,
-                            child: Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                Positioned.fill(
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      color: selectedSurface,
-                                      borderRadius: BorderRadius.circular(21),
-                                      border: Border.all(
-                                        color: selectedBorder,
-                                        width: 0.5,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                if (!isDark)
-                                  Positioned(
-                                    left: 14,
-                                    right: 14,
-                                    top: 1,
-                                    height: 1,
-                                    child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          colors: [
-                                            Colors.white.withValues(
-                                              alpha: 0.14,
-                                            ),
-                                            Colors.white.withValues(alpha: 0.0),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          Row(
-                            children: [
-                              for (var index = 0; index < items.length; index++)
-                                Expanded(
-                                  child: _SurgeBottomNavTile(
-                                    item: items[index],
-                                    selected: index == currentIndex,
-                                    onTap: () => onTap(index),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
-              ),
+              child: navBody,
             ),
           ),
         ),

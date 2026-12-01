@@ -1,0 +1,247 @@
+name: Custom Android Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v2.2.6)'
+        required: true
+        default: 'v2.2.6'
+        type: string
+      publish_release:
+        description: 'Publish GitHub Release'
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Build Custom Android arm64-v8a APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Fetch submodule tags
+        shell: bash
+        run: |
+          git -C core/Clash.Meta remote add metacubex https://github.com/MetaCubeX/mihomo.git 2>/dev/null || \
+            git -C core/Clash.Meta remote set-url metacubex https://github.com/MetaCubeX/mihomo.git
+          git -C core/Clash.Meta fetch --tags --force origin 2>/dev/null || true
+          git -C core/Clash.Meta fetch --tags --force metacubex 2>/dev/null || true
+
+      - name: Resolve tag & version
+        id: vars
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG_NAME="${{ inputs.tag }}"
+          else
+            TAG_NAME="${GITHUB_REF_NAME}"
+          fi
+          if [ -z "$TAG_NAME" ]; then
+            echo "TAG_NAME is empty"
+            exit 1
+          fi
+          if ! [[ "$TAG_NAME" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Tag must look like 2.2.6 or v2.2.6"
+            exit 1
+          fi
+          VERSION_NAME="${TAG_NAME#v}"
+          BUILD_NUMBER="$(date -u +%s)"
+          echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "build_number=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "apk_name=SlClash-${TAG_NAME}-arm64-v8a.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.0'
+          cache-dependency-path: core/go.sum
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.41.9
+          cache: true
+
+      - name: Setup NDK
+        id: setup_ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r28c
+          add-to-path: true
+          link-to-sdk: true
+
+      - name: Prepare Android signing
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.KEYSTORE }}
+          ANDROID_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "KEYSTORE secret is missing."
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/keystore.jks
+          cat > android/local.properties <<EOF
+          sdk.dir=$ANDROID_HOME
+          storeFile=keystore.jks
+          storePassword=$ANDROID_STORE_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          keyPassword=$ANDROID_KEY_PASSWORD
+          EOF
+          sed -i 's/^[[:space:]]*//' android/local.properties
+          echo "Android signing files prepared."
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Check format on customized files
+        run: |
+          dart format \
+            lib/custom \
+            lib/application.dart \
+            lib/state.dart \
+            lib/common/constant.dart \
+            lib/pages/home.dart \
+            lib/views/theme.dart \
+            lib/widgets/surge/surge_card.dart \
+            lib/widgets/surge/surge_bottom_nav.dart
+          if ! git diff --quiet; then
+            git diff
+            exit 1
+          fi
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run typography contract & UI tests
+        run: |
+          flutter test \
+            test/theme/typography/typography_source_contract_test.dart \
+            test/theme/static_theme_test.dart \
+            test/widgets/surge_design_system_test.dart \
+            test/widgets/surge_bottom_nav_layout_test.dart
+
+      - name: Build Go core
+        shell: bash
+        env:
+          ANDROID_NDK: ${{ steps.setup_ndk.outputs.ndk-path }}
+          APP_ENV: stable
+          PROJECT_DIR: ${{ github.workspace }}
+        run: |
+          bash plugins/setup/buildkit/run_build_tool.sh android --arch arm64
+
+      - name: Resolve core metadata
+        id: core
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CORE_LIB="libclash/android/arm64-v8a/libclash.so"
+          if [ ! -f "$CORE_LIB" ]; then
+            echo "Expected core library not found: $CORE_LIB"
+            exit 1
+          fi
+          CORE_SHA256="$(sha256sum "$CORE_LIB" | awk '{print $1}')"
+          MIHOMO_VERSION="$(git -C core/Clash.Meta describe --tags --abbrev=0 2>/dev/null || true)"
+          MIHOMO_COMMIT="$(git -C core/Clash.Meta rev-parse --short=12 HEAD)"
+          CORE_BUILD_TIME="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          if [ -z "$MIHOMO_VERSION" ]; then
+            echo "Could not resolve Mihomo version from git tag."
+            exit 1
+          fi
+          MIHOMO_TAG="$MIHOMO_VERSION"
+          if ! [[ "$MIHOMO_TAG" =~ ^v ]]; then
+            MIHOMO_TAG="v$MIHOMO_TAG"
+          fi
+          MIHOMO_RELEASE_DATE="$(gh api "repos/MetaCubeX/mihomo/releases/tags/$MIHOMO_TAG" --jq '.published_at' 2>/dev/null || true)"
+          if [ -z "$MIHOMO_RELEASE_DATE" ]; then
+            MIHOMO_RELEASE_DATE="$CORE_BUILD_TIME"
+          fi
+          echo "core_sha256=$CORE_SHA256" >> "$GITHUB_OUTPUT"
+          echo "mihomo_version=$MIHOMO_VERSION" >> "$GITHUB_OUTPUT"
+          echo "mihomo_commit=$MIHOMO_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "mihomo_release_date=$MIHOMO_RELEASE_DATE" >> "$GITHUB_OUTPUT"
+          echo "core_build_time=$CORE_BUILD_TIME" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/**/gradle-wrapper.properties', 'android/gradle/**/*.toml', 'android/gradle.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Build APK
+        env:
+          SLCLASH_SKIP_GO_CORE_BUILD: "true"
+        run: |
+          flutter build apk --release --split-per-abi --target-platform android-arm64 \
+            --android-project-arg=slclashSkipAbiFilters=true \
+            --android-project-arg=slclashSkipGoCoreBuild=true \
+            --build-name "${{ steps.vars.outputs.version_name }}" \
+            --build-number "${{ steps.vars.outputs.build_number }}" \
+            --dart-define=APP_ENV=stable \
+            --dart-define=CORE_SHA256="${{ steps.core.outputs.core_sha256 }}" \
+            --dart-define=MIHOMO_VERSION="${{ steps.core.outputs.mihomo_version }}" \
+            --dart-define=MIHOMO_COMMIT="${{ steps.core.outputs.mihomo_commit }}" \
+            --dart-define=MIHOMO_RELEASE_DATE="${{ steps.core.outputs.mihomo_release_date }}" \
+            --dart-define=CORE_BUILD_TIME="${{ steps.core.outputs.core_build_time }}"
+
+      - name: Rename and verify APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SRC="build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
+          DEST="${{ steps.vars.outputs.apk_name }}"
+          cp "$SRC" "$DEST"
+          ls -lh "$DEST"
+
+          AAPT2="$(ls "$ANDROID_HOME"/build-tools/*/aapt2 2>/dev/null | head -1)"
+          PACKAGE="$($AAPT2 dump packagename "$DEST")"
+          echo "packageName: $PACKAGE"
+          if [ "$PACKAGE" != "com.slclash.app" ]; then
+            echo "FAIL: packageName mismatch (expected com.slclash.app)"
+            exit 1
+          fi
+          jarsigner -verify -certs "$DEST" 2>&1 | head -5
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.vars.outputs.apk_name }}
+          path: ${{ steps.vars.outputs.apk_name }}
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag' || inputs.publish_release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.vars.outputs.tag_name }}
+          name: SlClash ${{ steps.vars.outputs.version_name }} (Custom Wallpaper UI)
+          files: ${{ steps.vars.outputs.apk_name }}
+          make_latest: true
+          generate_release_notes: true
