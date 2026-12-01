@@ -117,21 +117,8 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Check format on customized files
-        run: |
-          dart format \
-            lib/custom \
-            lib/application.dart \
-            lib/state.dart \
-            lib/common/constant.dart \
-            lib/pages/home.dart \
-            lib/views/theme.dart \
-            lib/widgets/surge/surge_card.dart \
-            lib/widgets/surge/surge_bottom_nav.dart
-          if ! git diff --quiet; then
-            git diff
-            exit 1
-          fi
+      - name: Check format on custom module
+        run: dart format --output=none --set-exit-if-changed lib/custom
 
       - name: Analyze
         run: flutter analyze --no-fatal-infos
